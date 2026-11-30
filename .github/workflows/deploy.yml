@@ -1,6 +1,6 @@
 name: Deploy plumbers site to Hetzner
 
-# Copies the site files to the Hetzner box whenever main changes.
+# Copies the site files (*.html, support.js, assets/, _ds/) to the Hetzner box whenever main changes.
 # Does nothing until the PLUMBERS_DEPLOY_KEY secret and the
 # PLUMBERS_SITE_DIR variable are set in the repo's Actions settings.
 # It only adds and overwrites files; it never deletes anything on the server.
@@ -53,5 +53,6 @@ jobs:
         run: |
           mkdir site
           cp -r *.html support.js assets site/
+          if [ -d _ds ]; then cp -r _ds site/; fi
           tar -C site -czf - . | ssh -i ~/.ssh/deploy_key root@188.245.192.204 \
             "mkdir -p '$DEST' && tar -C '$DEST' -xzf - && ls -la '$DEST'"
