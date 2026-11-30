@@ -1,0 +1,58 @@
+name: Deploy plumbers site to Hetzner
+
+# Copies the site files (*.html, support.js, assets/, _ds/) to the Hetzner box whenever main changes.
+# Does nothing until the PLUMBERS_DEPLOY_KEY secret and the
+# PLUMBERS_SITE_DIR variable are set in the repo's Actions settings.
+# It only adds and overwrites files; it never deletes anything on the server.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency: deploy-plumbers-site
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check deploy settings
+        id: cfg
+        env:
+          KEY: ${{ secrets.PLUMBERS_DEPLOY_KEY }}
+          DEST: ${{ vars.PLUMBERS_SITE_DIR }}
+        run: |
+          if [ -z "$KEY" ] || [ -z "$DEST" ]; then
+            echo "::notice::Deploy skipped: set the PLUMBERS_DEPLOY_KEY secret and the PLUMBERS_SITE_DIR variable first."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          case "$DEST" in
+            /|/root|/etc|/usr|/var) echo "::error::PLUMBERS_SITE_DIR looks wrong: $DEST"; exit 1 ;;
+            /*) ;;
+            *) echo "::error::PLUMBERS_SITE_DIR must be a full path starting with /"; exit 1 ;;
+          esac
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: Install SSH key
+        if: steps.cfg.outputs.ready == 'true'
+        env:
+          KEY: ${{ secrets.PLUMBERS_DEPLOY_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H 188.245.192.204 >> ~/.ssh/known_hosts
+
+      - name: Copy site to the server
+        if: steps.cfg.outputs.ready == 'true'
+        env:
+          DEST: ${{ vars.PLUMBERS_SITE_DIR }}
+        run: |
+          mkdir site
+          cp -r *.html support.js assets site/
+          if [ -d _ds ]; then cp -r _ds site/; fi
+          tar -C site -czf - . | ssh -i ~/.ssh/deploy_key root@188.245.192.204 \
+            "mkdir -p '$DEST' && tar -C '$DEST' -xzf - && ls -la '$DEST'"
